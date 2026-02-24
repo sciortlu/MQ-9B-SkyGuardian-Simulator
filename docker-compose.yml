@@ -1,0 +1,23 @@
+services:
+  plc:
+    build:
+      context: ./plc
+      dockerfile: Dockerfile
+    ports:
+      - "8765:8765"
+    environment:
+      - WS_HOST=0.0.0.0
+      - WS_PORT=8765
+    restart: unless-stopped
+    network_mode: host
+
+  frontend:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+    ports:
+      - "3000:80"
+    depends_on:
+      - plc
+    restart: unless-stopped
+    network_mode: host
