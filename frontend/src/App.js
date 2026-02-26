@@ -100,13 +100,21 @@ function MapFollower({ position }) {
   return null;
 }
 
-function DroneMap({ position, waypoints, geofence, target, flightPath, missionRoute, missionName }) {
-  const droneIcon = L.divIcon({
-    className: 'drone-marker',
-    html: '<div style="width:32px;height:32px;background:#00d4ff;border-radius:50%;border:3px solid white;box-shadow:0 0 20px #00d4ff, 0 0 40px #00d4ff;animation:pulse-drone 1s infinite;display:flex;align-items:center;justify-content:center;"><div style="width:8px;height:8px;background:white;border-radius:50%;"></div></div>',
-    iconSize: [32, 32],
-    iconAnchor: [16, 16]
-  });
+function DroneMap({ position, waypoints, geofence, target, flightPath, missionRoute, missionName, onMapClick, flightState, wasAirborne }) {
+  const isLanded = flightState === 'ground' && wasAirborne;
+  const droneIcon = isLanded
+    ? L.divIcon({
+        className: 'drone-marker',
+        html: '<div style="width:32px;height:32px;background:#ffaa00;border-radius:4px;border:3px solid white;box-shadow:0 0 16px #ffaa00;display:flex;align-items:center;justify-content:center;"><div style="width:8px;height:8px;background:white;border-radius:50%;"></div></div>',
+        iconSize: [32, 32],
+        iconAnchor: [16, 16]
+      })
+    : L.divIcon({
+        className: 'drone-marker',
+        html: '<div style="width:32px;height:32px;background:#00d4ff;border-radius:50%;border:3px solid white;box-shadow:0 0 20px #00d4ff, 0 0 40px #00d4ff;animation:pulse-drone 1s infinite;display:flex;align-items:center;justify-content:center;"><div style="width:8px;height:8px;background:white;border-radius:50%;"></div></div>',
+        iconSize: [32, 32],
+        iconAnchor: [16, 16]
+      });
   const homeIcon   = L.divIcon({ className: 'home-marker',   html: '<div style="width:20px;height:20px;background:#ffaa00;border-radius:2px;border:2px solid white;box-shadow:0 0 10px #ffaa00;transform:rotate(45deg);"></div>', iconSize: [20, 20], iconAnchor: [10, 10] });
   const targetIcon = L.divIcon({ className: 'target-marker', html: '<div style="width:20px;height:20px;background:transparent;border:2px solid #aa66ff;border-radius:50%;box-shadow:0 0 10px #aa66ff;"></div>', iconSize: [20, 20], iconAnchor: [10, 10] });
   const initCenter = [position?.lat || AVIANO_LAT, position?.lon || AVIANO_LON];
@@ -145,12 +153,13 @@ function DroneMap({ position, waypoints, geofence, target, flightPath, missionRo
       {/* Drone marker */}
       {position && (
         <Marker position={[position.lat, position.lon]} icon={droneIcon}>
-          <MapTooltip permanent direction="bottom" offset={[0, 14]} className="map-lbl-drone">
-            MQ-9B · {position.alt?.toFixed(0)}m
+          <MapTooltip permanent direction="bottom" offset={[0, 14]} className={isLanded ? 'map-lbl-landed' : 'map-lbl-drone'}>
+            {isLanded ? '✓ LANDED' : `MQ-9B · ${position.alt?.toFixed(0)}m`}
           </MapTooltip>
-          <Popup><div style={{color:'#000'}}><strong>MQ-9B SkyGuardian</strong><br/>Lat: {position.lat?.toFixed(5)}<br/>Lon: {position.lon?.toFixed(5)}<br/>Alt: {position.alt?.toFixed(1)}m</div></Popup>
+          <Popup><div style={{color:'#000'}}><strong>MQ-9B SkyGuardian</strong><br/>Lat: {position.lat?.toFixed(5)}<br/>Lon: {position.lon?.toFixed(5)}<br/>Alt: {position.alt?.toFixed(1)}m<br/>State: {flightState}</div></Popup>
         </Marker>
       )}
+      {onMapClick && <MapClickHandler onMapClick={onMapClick} />}
     </MapContainer>
   );
 }
@@ -403,11 +412,24 @@ function TelemetryPage({ data }) {
   );
 }
 
-function NavigationPage({ data, telemetryHistory }) {
+function NavigationPage({ data, telemetryHistory, onSend }) {
   const position   = data?.position   || { lat: AVIANO_LAT, lon: AVIANO_LON, alt: 0 };
   const navigation = data?.navigation || { waypoints: [], waypoint_index: 0, distance_to_home: 0, distance_to_target: 0 };
   const geofence   = data?.geofence   || { center_lat: AVIANO_LAT, center_lon: AVIANO_LON, radius_m: 11000000, breached: false };
   const velocity   = data?.velocity   || { speed: 0, heading: 0 };
+  const flight     = data?.flight     || { state: 'ground' };
+
+  // Track if the drone has ever been airborne in this session
+  const wasAirborneRef = useRef(false);
+  if (flight.state !== 'ground') wasAirborneRef.current = true;
+
+  const handleMapClick = (lat, lon) => {
+    if (onSend) onSend('set_target', {
+      lat,
+      lon,
+      name: `Custom (${lat.toFixed(3)}°N, ${lon.toFixed(3)}°E)`,
+    });
+  };
 
   const target = (navigation.direct_to && navigation.target_lat)
     ? { lat: navigation.target_lat, lon: navigation.target_lon, alt: navigation.target_alt }
@@ -427,7 +449,9 @@ function NavigationPage({ data, telemetryHistory }) {
     <div className="page-content nav-page">
       <div className="map-section">
         <DroneMap position={position} waypoints={navigation.waypoints?.slice(0, 1)} geofence={geofence}
-          target={target} flightPath={flightPath} missionRoute={missionRoute} missionName={missionName} />
+          target={target} flightPath={flightPath} missionRoute={missionRoute} missionName={missionName}
+          onMapClick={onSend ? handleMapClick : undefined}
+          flightState={flight.state} wasAirborne={wasAirborneRef.current} />
       </div>
       <div className="nav-stats">
 
@@ -1514,7 +1538,7 @@ function App() {
       <nav className="page-nav">{pages.map(page => { const Icon = page.icon; return (<button key={page.id} className={`nav-btn ${page.id === 'weapons' ? 'weapons' : ''} ${currentPage === page.id ? 'active' : ''}`} onClick={() => setCurrentPage(page.id)}><Icon size={18}/><span>{page.label}</span></button>); })}</nav>
       <main className="main-view">
         {currentPage === 'telemetry'  && <TelemetryPage data={data}/>}
-        {currentPage === 'navigation' && <NavigationPage data={data} telemetryHistory={telemetryHistory}/>}
+        {currentPage === 'navigation' && <NavigationPage data={data} telemetryHistory={telemetryHistory} onSend={send}/>}
         {currentPage === 'controls'   && <ControlsPage data={data} onCommand={handleCommand}/>}
         {currentPage === 'weapons'    && <WeaponsPage data={data}/>}
         {currentPage === 'target'     && <TargetPage data={data} onSend={send}/>}

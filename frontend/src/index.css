@@ -850,7 +850,8 @@ body {
 .map-lbl-home,
 .map-lbl-wp,
 .map-lbl-target,
-.map-lbl-drone {
+.map-lbl-drone,
+.map-lbl-landed {
   background: rgba(8, 8, 16, 0.88) !important;
   border-radius: 5px !important;
   padding: 3px 9px !important;
@@ -865,7 +866,8 @@ body {
 .map-lbl-home::before,
 .map-lbl-wp::before,
 .map-lbl-target::before,
-.map-lbl-drone::before { display: none !important; }
+.map-lbl-drone::before,
+.map-lbl-landed::before { display: none !important; }
 
 .map-lbl-home {
   border: 1px solid rgba(255,170,0,0.7) !important;
@@ -882,6 +884,12 @@ body {
 .map-lbl-drone {
   border: 1px solid rgba(0,212,255,0.7) !important;
   color: #00d4ff !important;
+}
+.map-lbl-landed {
+  border: 1px solid rgba(255,170,0,0.9) !important;
+  color: #ffcc44 !important;
+  background: rgba(255,170,0,0.12) !important;
+  box-shadow: 0 0 10px rgba(255,170,0,0.4), 0 2px 8px rgba(0,0,0,0.6) !important;
 }
 
 /* Responsive */

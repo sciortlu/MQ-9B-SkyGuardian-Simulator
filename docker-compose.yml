@@ -9,7 +9,6 @@ services:
       - WS_HOST=0.0.0.0
       - WS_PORT=8765
     restart: unless-stopped
-    network_mode: host
 
   frontend:
     build:
@@ -20,4 +19,3 @@ services:
     depends_on:
       - plc
     restart: unless-stopped
-    network_mode: host

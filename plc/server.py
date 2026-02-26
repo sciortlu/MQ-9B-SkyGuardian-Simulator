@@ -470,10 +470,11 @@ class PLCSimulator:
         # Reached waypoint / target?
         if self.state.flight_state == "flying" and self.state.distance_to_target < 500:
             if self.state.direct_to:
-                # Destinazione utente raggiunta → hover sul posto
-                print(f"[MISSION] Raggiunto target '{self.state.mission_target_name}' — transizione in hovering")
-                self.state.flight_state = "hovering"
-                self.state.flight_mode = "POS_HOLD"
+                # Destinazione utente raggiunta → atterraggio autonomo sul posto
+                print(f"[MISSION] Raggiunto target '{self.state.mission_target_name}' — atterraggio autonomo")
+                self.state.flight_state = "landing"
+                self.state.flight_mode = "LAND"
+                self.state.target_alt = 0
             elif self.state.flight_mode == "AUTO":
                 print(f"[WAYPOINT] Switch! current={self.state.current_waypoint}, target_lat={self.state.target_lat}")
                 self.state.current_waypoint = (self.state.current_waypoint + 1) % len(WAYPOINTS)
@@ -517,14 +518,16 @@ class PLCSimulator:
             else:
                 self.state.speed = 5.0 + random.uniform(-1, 1)
                 
-            # RTL mode - go home, auto-land when close
+            # RTL mode - climb to safe altitude then go home
             if self.state.flight_mode == "RTL":
                 self.state.target_lat = self.state.home_lat
                 self.state.target_lon = self.state.home_lon
-                self.state.target_alt = max(self.state.home_alt + 20, 30)  # safe RTL altitude
-                # Auto-land when within 200m of home
-                if self.state.distance_to_home < 200:
-                    print(f"[RTL] Reached home (dist={self.state.distance_to_home:.0f}m). Auto-landing...")
+                # Maintain safe RTL altitude (1500m minimum), set once by command
+                if self.state.target_alt < 1500:
+                    self.state.target_alt = max(self.state.alt, 1500)
+                # Auto-land when within 500m of home (drone descends via landing state)
+                if self.state.distance_to_home < 500:
+                    print(f"[RTL] Reached home (dist={self.state.distance_to_home:.0f}m, alt={self.state.alt:.0f}m). Auto-landing...")
                     self.state.flight_state = "landing"
                     self.state.flight_mode = "LAND"
                     self.state.target_alt = 0
@@ -615,12 +618,16 @@ class PLCSimulator:
             # Decelerate horizontally
             self.state.speed = max(0, self.state.speed * 0.92)  # exponential decel
             # Descent rate depends on altitude: faster high up, slower near ground
-            if self.state.alt > 20:
-                descent_rate = 3.0  # m/s at high altitude
+            if self.state.alt > 1000:
+                descent_rate = 20.0  # m/s cruise descent
+            elif self.state.alt > 100:
+                descent_rate = 10.0  # m/s approach descent
+            elif self.state.alt > 20:
+                descent_rate = 3.0   # m/s final approach
             elif self.state.alt > 5:
-                descent_rate = 1.5  # m/s approach phase
+                descent_rate = 1.5   # m/s short final
             else:
-                descent_rate = 0.5  # m/s final touchdown
+                descent_rate = 0.5   # m/s touchdown
             self.state.alt -= descent_rate * dt
             self.state.alt = max(0, self.state.alt)
             # Update velocity for vz display
@@ -1114,7 +1121,11 @@ class PLCSimulator:
                 print(f"[CMD] Cannot land: state={self.state.flight_state}")
                 
         elif cmd == "rtl":
-            if self.state.flight_state in ["flying", "hovering", "taking_off"]:
+            if self.state.flight_state in ["flying", "hovering", "taking_off", "landing"]:
+                # If landing, abort and return to flying state
+                if self.state.flight_state == "landing":
+                    self.state.flight_state = "flying"
+                    print(f"[CMD] RTL: aborting landing, returning to flying state")
                 self.state.flight_mode = "RTL"
                 self.state.direct_to = False
                 self.state.mission_target_name = ""
@@ -1122,8 +1133,10 @@ class PLCSimulator:
                     self.state.current_mission["aborted"] = True
                 self.state.target_lat = self.state.home_lat
                 self.state.target_lon = self.state.home_lon
-                self.state.target_alt = max(self.state.alt, 50)  # maintain safe altitude during RTL
-                print(f"[CMD] RTL: heading home (dist={self.state.distance_to_home:.0f}m)")
+                # Climb to safe RTL altitude (at least 1500m)
+                rtl_alt = max(self.state.alt, 1500)
+                self.state.target_alt = rtl_alt
+                print(f"[CMD] RTL: climbing to {rtl_alt:.0f}m then heading home (dist={self.state.distance_to_home:.0f}m)")
             else:
                 print(f"[CMD] Cannot RTL: state={self.state.flight_state}")
                 
